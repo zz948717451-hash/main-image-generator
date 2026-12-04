@@ -648,6 +648,14 @@ function drawText(c,key,value){
   const isPrice=key==='price';
   const bold=false;  /* 用户要求：常规字重，与 PSD 原图一致，不使用合成粗体 */
 
+  /* 活动标签是模板固定元素：填写栏已移除，但「葛夕专属价」必须固定留在模板原位。
+     始终贴 PSD 原图层（位置/字形 1:1），绝不读取已隐藏的输入栏值；
+     图层未加载时退回用固定文案重绘，保证标签不会因去掉输入栏而消失。 */
+  if(isPromo){
+    if(origin){ c.drawImage(origin,0,0,800,800); return; }
+    value=DEFAULTS.promoTag;
+  }
+
   /* 产品名/标签/价格始终重绘（加粗/放大）；品牌名只要上传了非白底图就重绘以自适应颜色 */
   const nonWhitePhoto=state.productImage&&state.mode!=='white'&&!(state.detected&&state.detected.isWhite);
   const forceRedraw=isProduct||isPromo||isPrice||(isBrand&&nonWhitePhoto);
@@ -715,7 +723,7 @@ function paint(c,scale){
 
   /* 品牌名在图片区内：先采样背景明度决定文字色 */
   state.brandBrightness=(state.productImage&&state.mode!=='white')?brandBgBrightness(c,scale):null;
-  ['brandName','productName','price'].forEach(k=>drawText(c,k,document.getElementById(k).value));
+  ['brandName','productName','promoTag','price'].forEach(k=>drawText(c,k,document.getElementById(k).value));
   if(A.clip)c.drawImage(A.clip,0,0,800,800);
   c.setTransform(1,0,0,1,0,0);
   return Math.round(performance.now()-t0);
