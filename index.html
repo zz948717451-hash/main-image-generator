@@ -480,12 +480,14 @@ function layoutProduct(img,box,mode,white,cache,area){
     if(!cache.trimCache||cache.trimCache.srcImg!==img)cache.trimCache={srcImg:img,box:trimWhiteMargin(img)};
     useBox=cache.trimCache.box;
   }
-  /* 走 cover 的复杂场景/模特图：给更高填充率，尽量接近原先铺满相框的观感，
-     但仍留在品牌名安全区内，不遮挡品牌名 */
+  /* 复杂场景/模特实拍（无主体框且非白底）按最初版本直接整框平铺；
+     白底图 / 能抠出主体的商品图仍留在品牌名安全区内，避免商品压住品牌名。 */
+  const full=!!area.full;
   const isCover=!useBox&&!white;
-  const f=isCover?0.96:fitFill(useBox,img.width,img.height);
+  const f=full?1:(isCover?0.96:fitFill(useBox,img.width,img.height));
   const W=area.w*f,H=area.h*f;
-  const X=area.x+(area.w-W)/2, Y=area.y+(area.h-H)/2+area.h*0.012; /* 视觉重心略偏下 */
+  const X=full?area.x:area.x+(area.w-W)/2;
+  const Y=full?area.y:area.y+(area.h-H)/2+area.h*0.012; /* 非满铺时视觉重心略偏下 */
   let rw,rh;
   if(useBox&&mode!=='model'){
     const bw=useBox.w*1.06,bh=useBox.h*1.06,q=Math.min(W/bw,H/bh);rw=bw*q;rh=bh*q;
@@ -653,16 +655,25 @@ function drawText(c,key,value){
 
   if(isPrice){ drawPrice(c,value,box); return; }
   let s=box.size;c.font=fontOf(s,bold);c.textBaseline='top';c.textAlign=box.align;
-  let color=GOLD;
+  let color=GOLD,photoBrand=false;
   if(isBrand&&state.productImage){
     /* 白底图 → 棕色；非白底图：背景暗用浅金，采样失败默认浅金 */
     const white=state.mode==='white'||(state.detected&&state.detected.isWhite);
     const b=state.brandBrightness;
     color=white?GOLD:(b==null||b<170)?'#f3e6cf':GOLD;
+    photoBrand=!white;
   }
   c.fillStyle=color;
   const anchor=box.align==='right'?box.x+box.w:box.align==='center'?box.x+box.w/2:box.x;
   while(c.measureText(value).width>box.w&&s>14){s--;c.font=fontOf(s,bold);}
+  if(photoBrand){
+    /* 品牌名压在实拍图上时可能横跨深色木门与浅色墙/白纸，细对比色描边保证两种背景都清晰 */
+    c.save();
+    c.lineWidth=2.2;c.lineJoin='round';c.miterLimit=2;
+    c.strokeStyle=(color==='#f3e6cf')?'rgba(74,46,14,.92)':'rgba(255,250,242,.95)';
+    c.strokeText(value,anchor,box.y);
+    c.restore();
+  }
   c.fillText(value,anchor,box.y);
 }
 /* 通用绘制：c 为目标 context，scale 为相对 800 的缩放；预览 scale=1，高清导出 scale=2 */
@@ -678,8 +689,14 @@ function paint(c,scale){
     c.fillStyle='#ffffff';c.fillRect(FRAME.x,FRAME.y,FRAME.w,FRAME.h);
     const white=state.mode==='model'?false:(state.mode==='auto'?!!state.detected?.isWhite:state.mode==='white');
     const box=(state.subject&&state.subject.box&&state.mode!=='model')?state.subject.box:null;
-    /* 自适应尺寸 + 品牌名避让；有赠品时自动为主图腾出空白区 */
-    const safe=safeBox();
+    /* 自适应尺寸 + 品牌名避让；有赠品时自动为主图腾出空白区。
+       模特实拍/复杂场景没有可抠的单一主体 → 恢复最初的「整框平铺」，
+       品牌名按背景明度自动切换浅金/棕色压在图上（初始版就是这个观感）；
+       白底图/可抠主体商品图仍用安全区让出品牌名，避免商品挡字。 */
+    const fullFrame=!box&&!white;
+    const safe=fullFrame
+      ?{x:FRAME.x,y:FRAME.y,w:FRAME.w,h:FRAME.h,full:true}
+      :safeBox();
     const giftOn=!!state.giftImage;
     const gm=giftOn?giftMetrics(state.giftImage):null;
     const hasTxt=!!(state.giftText||'').trim();
